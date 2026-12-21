@@ -17,7 +17,7 @@ import (
 //go:embed carplaydeck/base.zip
 var carPlayBase []byte
 
-const carPlaySHA256 = "3089b0a1e01ea14cfd2c3a678832042264180eac784efb360662fa062adcfd6c"
+const carPlaySHA256 = "80df8f3d4a08920b90c35a0075363532a9bea9145be02e036e6f3ce952fd756a"
 const carPlayScript = "carplay-advanced.sh"
 const carPlayLive = "/var/opt/hmi/data/rw/Plugins/CarPlayMenu"
 

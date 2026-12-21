@@ -1,0 +1,390 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 116db65..fb1f872 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -619,6 +619,11 @@ double buffers. The HUD shows what the cluster's guidance shows. `hud.h` does th
+     A SetText with Hangul refused within 3 s sets `g_roman` and redraws with Hangul romanized (`romanSyllable`, Revised Romanization
+     by syllable, words capitalised); `hud_text_enc` `roman` sets it from the start. Issue #27's HmiMain3D `233ac909…` is a second
+     1903 Build 41 variant (not `027cf939…`).
++  - **Vietnamese street names**: a cluster or HUD without Vietnamese glyphs may refuse a text with them (`isVietnamese`: the
++    Vietnamese Latin-1 / Latin Extended-A letters, U+1EA0..U+1EF9, Đ/đ and their combining marks). A refusal within 3 s sets
++    `g_romanViet` and the texts go again with accents and Đ/đ romanized to their ASCII base letters (`romanVietnamese`:
++    Tôn Đức Thắng -> Ton Duc Thang); `hud_text_enc` `vietnamese` does that from the start, `roman` for Hangul and Vietnamese.
++    Tests: tests/test_hud_vietnamese.py.
+   - **Texts** (`textChar`): the distance's decimal comma goes as a point ("1,5 km" showed "1 5 km" on an F31, issue #12; `hud_comma`
+     keeps it); typographic spaces / dashes / quotes become plain ones and invisible format characters (soft hyphen, zero width,
+     direction marks, BOM) are left out: Yandex Navi's street names stopped showing (2026-11-18, MINI) while Apple's and Google's did,
+diff --git a/README.md b/README.md
+index e69e52d..e086631 100644
+--- a/README.md
++++ b/README.md
+@@ -109,9 +109,11 @@ A turn-by-turn-only install (`--hud`) starts long after the BMW navigation's set
+   cluster* (no HUD), *BMW 6WB cluster + HUD* (both), *BMW 6WB, HUD only*, *MINI*. The switch files `hud_layout`, `hud_box` and
+   `hud_inst` still decide over it.
+ 
+-Street names in other scripts: on a 6WB, a name that Latin-1 cannot hold (Chinese, Cyrillic, Korean) goes in UTF-16, then UTF-8 if
+-the cluster refuses that, then with the letters it cannot show left out (never "?"); a Korean name a cluster refuses is sent in Latin
+-letters. When the iPhone gives no road name (some apps, short test drives), the street line shows the maneuver's own description
++Street names in other scripts: a name with letters outside ISO-8859-15 (Chinese, Cyrillic, Korean, Vietnamese) goes in UTF-16, then
++UTF-8 if the cluster refuses that, then with the letters it cannot show left out (never "?"); a Korean name a cluster refuses is sent
++in Latin letters, and a Vietnamese one with its accents and Đ/đ removed (`Tôn Đức Thắng` -> `Ton Duc Thang`). `hud_text_enc`
++`vietnamese` always romanizes Vietnamese; `roman` does it for both Korean and Vietnamese. When the iPhone gives no road name (some
++apps, short test drives), the street line shows the maneuver's own description
+ (`hud_street road`: road names only). While another part of the car draws over the HUD (a speed camera warning), CarPlay waits and
+ draws its picture again once it is done; a short "no route" from the iPhone (after a reroute) no longer clears the picture.
+ 
+diff --git a/src/hud.h b/src/hud.h
+index fb8a2ab..e2439df 100644
+--- a/src/hud.h
++++ b/src/hud.h
+@@ -1174,8 +1174,13 @@ enum { kEncWide16 = 0, kEncWide8 = 1, kEncLatin = 2 };
+ // 1.3.11 (st1ng issue #27, Korea): Hangul. A cluster or HUD without Hangul in its font may refuse the text or draw nothing. If a
+ // text with Hangul is refused (within 3 s), the texts go again with Hangul romanized (Revised Romanization, syllable by syllable,
+ // without the sound changes between syllables; each word capitalised: 강남대로 -> Gangnamdaero). hud_text_enc "roman" always.
++// Vietnamese: letters with accents and Đ/đ may be missing from the cluster's font. If a text with them is refused (within 3 s),
++// the texts go again with accents removed and the base letters kept (Tôn Đức Thắng -> Ton Duc Thang). hud_text_enc "vietnamese"
++// always does that for Vietnamese; "roman" does it for Hangul and Vietnamese.
+ volatile int g_roman;        // Hangul romanized
++volatile int g_romanViet;    // Vietnamese romanized
+ volatile u32 g_hangulMs;     // when the last text with Hangul went out unromanized
++volatile u32 g_vietMs;       // when the last text with Vietnamese letters went out unromanized
+ // one Hangul syllable (U+AC00..U+D7A3) in Latin letters, into o (at least 8 bytes); its length. Divisions by constants only.
+ u32 romanSyllable(u32 c, char *o) {
+   static const char *const kL[19] = { "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h" };
+@@ -1195,6 +1200,40 @@ u32 romanSyllable(u32 c, char *o) {
+ inline bool isHangul(u32 c) {
+   return c >= 0xac00 && c <= 0xd7a3;
+ }
++// Vietnamese letters: Latin-1 / Latin Extended-A ones used in Vietnamese, U+1EA0..U+1EF9, and their combining marks.
++inline bool isVietnamese(u32 c) {
++  return (c >= 0x1ea0 && c <= 0x1ef9) || c == 0x0102 || c == 0x0103 || c == 0x0110 || c == 0x0111 || c == 0x0128 ||
++         c == 0x0129 || c == 0x0168 || c == 0x0169 || c == 0x01a0 || c == 0x01a1 || c == 0x01af || c == 0x01b0 ||
++         (c >= 0xc0 && c <= 0xc3) || (c >= 0xc8 && c <= 0xca) || (c >= 0xcc && c <= 0xcd) || (c >= 0xd2 && c <= 0xd5) ||
++         (c >= 0xd9 && c <= 0xda) || c == 0xdd || (c >= 0xe0 && c <= 0xe3) || (c >= 0xe8 && c <= 0xea) ||
++         (c >= 0xec && c <= 0xed) || (c >= 0xf2 && c <= 0xf5) || (c >= 0xf9 && c <= 0xfa) || c == 0xfd ||
++         (c >= 0x300 && c <= 0x303) || c == 0x306 || c == 0x309 || c == 0x31b || c == 0x323;
++}
++// One character of Vietnamese text in ASCII: the base letter (Tôn Đức Thắng -> Ton Duc Thang), an accent's combining mark
++// dropped (0), anything else unchanged.
++u32 romanVietnamese(u32 c) {
++  static const char kExtra[] = "AaAaAaAaAaAaAaAaAaAaAaAaEeEeEeEeEeEeEeEeIiIiOoOoOoOoOoOoOoOoOoOoOoOoUuUuUuUuUuUuUuYyYyYyYy";
++  if (c >= 0x1ea0 && c <= 0x1ef9)
++    return (u32)(u8)kExtra[c - 0x1ea0];
++  switch (c) {
++    case 0x00c0: case 0x00c1: case 0x00c2: case 0x00c3: case 0x0102: return 'A';
++    case 0x00e0: case 0x00e1: case 0x00e2: case 0x00e3: case 0x0103: return 'a';
++    case 0x00c8: case 0x00c9: case 0x00ca: return 'E';
++    case 0x00e8: case 0x00e9: case 0x00ea: return 'e';
++    case 0x00cc: case 0x00cd: case 0x0128: return 'I';
++    case 0x00ec: case 0x00ed: case 0x0129: return 'i';
++    case 0x00d2: case 0x00d3: case 0x00d4: case 0x00d5: case 0x01a0: return 'O';
++    case 0x00f2: case 0x00f3: case 0x00f4: case 0x00f5: case 0x01a1: return 'o';
++    case 0x00d9: case 0x00da: case 0x0168: case 0x01af: return 'U';
++    case 0x00f9: case 0x00fa: case 0x0169: case 0x01b0: return 'u';
++    case 0x00dd: return 'Y';
++    case 0x00fd: return 'y';
++    case 0x0110: return 'D';
++    case 0x0111: return 'd';
++    case 0x0300: case 0x0301: case 0x0302: case 0x0303: case 0x0306: case 0x0309: case 0x031b: case 0x0323: return 0;
++  }
++  return c;
++}
+ volatile int g_encStep;      // auto: the coding a wide text is tried in now
+ int g_encFixed = -1;         // hud_text_enc: the coding fixed (-1: auto)
+ volatile u32 g_wideMs;       // when the last 6WB text in a wide coding went out (a refusal within 3 s is taken for it)
+@@ -1224,7 +1263,9 @@ void readTextEnc() {
+   else if (wordIs(b, "latin") || wordIs(b, "iso"))
+     g_encFixed = kEncLatin, name = "ISO-8859-15 only (the rest left out)";
+   else if (wordIs(b, "roman"))
+-    g_roman = 2, name = "Hangul romanized (switch value roman), the rest as before";
++    g_roman = 2, g_romanViet = 2, name = "Hangul and Vietnamese romanized (switch value roman), the rest as before";
++  else if (wordIs(b, "vietnamese") || wordIs(b, "viet"))
++    g_romanViet = 2, name = "Vietnamese romanized (switch value vietnamese), the rest as before";
+   if (name && g_log) {
+     char m[120];
+     snprintf(m, sizeof m, "CarPlayMenu: HUD: 6WB texts outside ISO-8859-15: %s (switch hud_text_enc)", name);
+@@ -1242,6 +1283,16 @@ void textRefused(u32 now) {
+       g_log("CarPlayMenu: HUD: the cluster refused a text with Hangul: Hangul romanized next (switch hud_text_enc roman)");
+     return;
+   }
++  if (!g_romanViet && g_vietMs && now - g_vietMs <= 3000) {  // a text with Vietnamese letters refused: ASCII next
++    g_romanViet = 1;
++    g_vietMs = 0;
++    g_wideMs = 0;
++    g_textRedo = 1;
++    if (g_log)
++      g_log("CarPlayMenu: HUD: the cluster refused a text with Vietnamese letters: Vietnamese romanized next (switch "
++            "hud_text_enc vietnamese)");
++    return;
++  }
+   if (g_encFixed >= 0 || !g_wideMs || now - g_wideMs > 3000 || g_encStep >= kEncLatin)
+     return;
+   g_encStep++;
+@@ -1342,6 +1393,26 @@ bool setText(u16 h, const char *s) {
+   }
+   if (hangul)
+     g_hangulMs = nowMs() ? nowMs() : 1;
++  bool viet = false;
++  for (u32 i = 0; i < k; i++)
++    if (isVietnamese(cp[i]))
++      viet = true;
++  if (viet && g_romanViet) {  // accents removed, base letters kept (Tôn Đức Thắng -> Ton Duc Thang)
++    u32 m = 0;
++    for (u32 i = 0; i < k; i++) {
++      u32 c = romanVietnamese(cp[i]);
++      if (c)
++        cp[m++] = c;
++    }
++    k = m;
++    latin = true;
++    for (u32 i = 0; i < k; i++)
++      if (cp[i] > 0xff && cp[i] != 0x20ac)
++        latin = false;
++    viet = false;
++  }
++  if (viet)
++    g_vietMs = nowMs() ? nowMs() : 1;
+   int enc = !g_6wb ? kEncWide16 : latin ? kEncLatin : g_encFixed >= 0 ? g_encFixed : g_encStep;
+   u8 d[2 + 1 + 32 * 3 + 2];
+   u32 n = 0;
+diff --git a/tests/test_hud_vietnamese.py b/tests/test_hud_vietnamese.py
+new file mode 100644
+index 0000000..8c347d7
+--- /dev/null
++++ b/tests/test_hud_vietnamese.py
+@@ -0,0 +1,235 @@
++"""Vietnamese street names in src/hud.h, built for the computer with the DSI stream stubbed:
++  * a cluster that accepts the Vietnamese letters keeps them (UTF-16 on a 6WB, as for other wide scripts);
++  * when the cluster refuses them, the next send has the accents removed and the base letters kept
++    (Tôn Đức Thắng -> Ton Duc Thang), on a 6WB in ISO-8859-15 and on a 6WA in UTF-16;
++  * hud_text_enc "vietnamese" does that from the start without a refusal; "roman" does it for Hangul and Vietnamese;
++  * every Vietnamese letter maps to its ASCII base letter, and decomposed input drops its combining marks;
++  * a non-Vietnamese name (Zürich Straße) is left as it was."""
++import shutil
++import subprocess
++import tempfile
++import unicodedata
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++HARNESS = r'''
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++extern "C" {
++int open(const char *, int, ...);
++long read(int, void *, unsigned long);
++long write(int, const void *, unsigned long);
++int close(int);
++int unlink(const char *);
++int usleep(unsigned) { return 0; }
++}
++#include "src/hud.h"
++using namespace hud;
++static unsigned g_id;
++static int g_refuseText;  // bit 1 coding 00 (UTF-16BE), bit 2 coding 02 (UTF-8), bit 4 coding 01 (ISO-8859-15)
++static void inject(unsigned char inst, unsigned short src, unsigned short dst, unsigned short fkt, unsigned char op,
++                   const unsigned char *d, unsigned n) {
++  static unsigned char m[400];
++  memset(m, 0, sizeof m);
++  m[4] = 2;
++  m[12] = (unsigned char)dst; m[13] = (unsigned char)(dst >> 8);
++  m[14] = (unsigned char)src; m[15] = (unsigned char)(src >> 8);
++  m[16] = 0x82; m[17] = inst; m[18] = (unsigned char)fkt; m[19] = (unsigned char)(fkt >> 8); m[20] = op;
++  m[28] = (unsigned char)n; m[29] = (unsigned char)(n >> 8);
++  memcpy(m + 32, d, n);
++  static char is[0x50];
++  memset(is, 0, sizeof is);
++  *(unsigned *)(is + 0x48) = kInfoMessage;
++  *(unsigned *)(is + 0x08) = 32 + n;
++  *(const unsigned char **)(is + 0x10) = m;
++  onData(0, is);
++}
++static void sCtor(void *, void *, void *, int, unsigned, unsigned, unsigned id, const void *, const void *, int) { g_id = id; }
++static void sWrite(void *, const void *pv, unsigned n) {
++  const unsigned char *p = (const unsigned char *)pv;
++  if (g_id != kReqProcessMessage || n < 36) return;
++  unsigned char inst = p[21];
++  unsigned short fkt = p[22] | p[23] << 8;
++  unsigned dn = p[32] | p[33] << 8 | p[34] << 16 | (unsigned)p[35] << 24;
++  const unsigned char *d = p + 36;
++  printf("CALL %02x %03x", inst, fkt);
++  for (unsigned i = 0; i < dn && 36 + i < n; i++) printf(" %02x", d[i]);
++  printf("\n");
++  if (fkt == 0x210 && dn >= 3) {
++    bool nonAscii = false;
++    if (d[2] == 0) {
++      for (unsigned q = 3; q + 1 < dn; q += 2)
++        if (d[q] || (d[q + 1] & 0x80)) nonAscii = true;
++    } else {
++      for (unsigned q = 3; q < dn; q++)
++        if (d[q] >= 0x80) nonAscii = true;
++    }
++    int bit = d[2] == 0 ? 1 : d[2] == 2 ? 2 : 4;
++    if (nonAscii && (g_refuseText & bit)) {
++      const unsigned char e[2] = { 6, 1 };
++      inject(inst, g_host, g_self, fkt, 0xF, e, 2);
++    }
++  }
++}
++static int sSend(void *, int) { return 0; }
++static void sDtor(void *) {}
++static void logLine(const char *m) { printf("# %s\n", m); }
++int main() {
++  g_log = logLine;
++  S.streamCtor = sCtor; S.streamWrite = sWrite; S.streamSend = sSend; S.streamDtor = sDtor;
++  static char cli[0x400];
++  g_cli = cli; g_attached = 1; g_registered = 1; g_client = 7; g_self = 0x205e; g_host = 0x0101; g_hostOf[0] = 0x0101;
++  g_concave = true;
++  char line[256];
++  while (fgets(line, sizeof line, stdin)) {
++    line[strcspn(line, "\n")] = 0;
++    char cmd[16] = ""; unsigned a = 0;
++    sscanf(line, "%15s %x", cmd, &a);
++    if (!strcmp(cmd, "clock")) g_fakeMs = (unsigned)strtoul(line + 6, 0, 10);
++    else if (!strcmp(cmd, "layout6wb")) use6wb("test");
++    else if (!strcmp(cmd, "readenc")) readTextEnc();
++    else if (!strcmp(cmd, "refusetext")) g_refuseText = (int)a;
++    else if (!strcmp(cmd, "street")) {
++      setText(hStreet, line + 7);
++      printf("REDO %d STEP %d VIET %d\n", g_textRedo, g_encStep, g_romanViet);
++      g_textRedo = 0;
++    }
++    fflush(stdout);
++  }
++}
++'''
++
++
++class HudVietnamese(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        if not shutil.which('clang++'):
++            raise unittest.SkipTest('clang++ not found')
++        cls.tmp = tempfile.TemporaryDirectory(prefix='hud-vietnamese-')
++        d = Path(cls.tmp.name)
++        (d / 'h.cpp').write_text(HARNESS)
++        cls.exe = d / 'h'
++        subprocess.run(['clang++', '-std=c++11', '-w', '-DHUD_FAKE_CLOCK', '-DHUD_SWITCHES="%s/"' % d,
++                        '-DHUD_PPS="%s/routeguidance"' % d, '-I', str(ROOT), '-I', str(ROOT / 'src'), '-o', str(cls.exe),
++                        str(d / 'h.cpp')], check=True)
++
++    @classmethod
++    def tearDownClass(cls):
++        cls.tmp.cleanup()
++
++    def run_h(self, *cmds):
++        r = subprocess.run([str(self.exe)], input='\n'.join(cmds) + '\n', capture_output=True, text=True, timeout=60)
++        self.assertEqual(r.returncode, 0, r.stderr)
++        return r.stdout.splitlines()
++
++    @staticmethod
++    def line(out, head):
++        return [l for l in out if l.startswith(head)]
++
++    @staticmethod
++    def texts(out):
++        res = []
++        for l in out:
++            p = l.split()
++            if len(p) >= 3 and p[0] == 'CALL' and p[1] == '00' and p[2] == '210':
++                res.append(bytes(int(x, 16) for x in p[3:]))
++        return res
++
++    def with_switch(self, value, *cmds):
++        sw = Path(self.tmp.name, 'hud_text_enc')
++        sw.write_text(value + '\n')
++        try:
++            return self.run_h(*cmds)
++        finally:
++            sw.unlink()
++
++    @staticmethod
++    def utf16(handle, text):
++        return bytes([0, handle, 0]) + text.encode('utf-16-be') + b'\x00\x00'
++
++    @staticmethod
++    def latin(handle, text):
++        return bytes([0, handle, 1]) + text.encode('iso-8859-15') + b'\x00'
++
++    def test_vietnamese_kept_when_cluster_accepts_it(self):
++        text = 'Tôn Đức Thắng'
++        out = self.run_h('clock 1000', 'layout6wb', 'street ' + text)
++        self.assertEqual(self.texts(out), [self.utf16(0x1a, text)])
++
++    def test_6wb_refused_vietnamese_goes_romanized_latin(self):
++        text = 'Tôn Đức Thắng'
++        out = self.run_h('clock 1000', 'refusetext 1', 'layout6wb', 'street ' + text, 'street ' + text)
++        self.assertEqual(self.texts(out), [self.utf16(0x1a, text), self.latin(0x1a, 'Ton Duc Thang')])
++        self.assertEqual(self.line(out, 'REDO'), ['REDO 1 STEP 0 VIET 1', 'REDO 0 STEP 0 VIET 1'])
++        self.assertTrue([l for l in out if 'refused a text with Vietnamese letters' in l and 'hud_text_enc vietnamese' in l])
++
++    def test_6wa_refused_vietnamese_goes_romanized_utf16(self):
++        text = 'Tôn Đức Thắng'
++        out = self.run_h('clock 1000', 'refusetext 1', 'street ' + text, 'street ' + text)
++        self.assertEqual(self.texts(out), [self.utf16(2, text), self.utf16(2, 'Ton Duc Thang')])
++
++    def test_mixed_hangul_and_vietnamese_fall_back_separately(self):
++        text = '강남 Tôn Đức'
++        out = self.run_h('clock 1000', 'refusetext 1', 'layout6wb', 'street ' + text, 'street ' + text, 'street ' + text)
++        self.assertEqual(self.texts(out), [self.utf16(0x1a, text), self.utf16(0x1a, 'Gangnam Tôn Đức'),
++                                           self.latin(0x1a, 'Gangnam Ton Duc')])
++        self.assertEqual(self.line(out, 'REDO'), ['REDO 1 STEP 0 VIET 0', 'REDO 1 STEP 0 VIET 1', 'REDO 0 STEP 0 VIET 1'])
++
++    def test_vietnamese_refusal_outside_3s_does_not_force_romanization(self):
++        # A stale Vietnamese timestamp must not turn an unrelated wide-text refusal into Vietnamese romanization.
++        out = self.run_h('clock 1000', 'layout6wb', 'street Tôn Đức Thắng', 'clock 5000', 'refusetext 1', 'street 東京')
++        self.assertEqual(self.texts(out), [self.utf16(0x1a, 'Tôn Đức Thắng'), self.utf16(0x1a, '東京')])
++        self.assertEqual(self.line(out, 'REDO'), ['REDO 0 STEP 0 VIET 0', 'REDO 1 STEP 1 VIET 0'])
++
++    def test_forced_vietnamese_from_the_start(self):
++        out = self.with_switch('vietnamese', 'clock 1000', 'readenc', 'layout6wb', 'street Tôn Đức Thắng')
++        self.assertEqual(self.texts(out), [self.latin(0x1a, 'Ton Duc Thang')])
++        self.assertTrue([l for l in out if 'Vietnamese romanized (switch value vietnamese)' in l])
++
++    def test_forced_vietnamese_leaves_hangul_to_the_wide_path(self):
++        out = self.with_switch('vietnamese', 'clock 1000', 'readenc', 'layout6wb', 'street 강남 Tôn Đức')
++        self.assertEqual(self.texts(out), [self.utf16(0x1a, '강남 Ton Duc')])
++
++    def test_forced_roman_handles_hangul_and_vietnamese(self):
++        out = self.with_switch('roman', 'clock 1000', 'readenc', 'layout6wb', 'street 강남대로', 'street Tôn Đức Thắng')
++        self.assertEqual(self.texts(out), [self.latin(0x1a, 'Gangnamdaero'), self.latin(0x1a, 'Ton Duc Thang')])
++        self.assertTrue([l for l in out if 'Hangul and Vietnamese romanized (switch value roman)' in l])
++
++    def test_every_vietnamese_letter_maps_to_its_ascii_base(self):
++        chars = [chr(c) for c in range(0x1ea0, 0x1efa)]
++        chars += [chr(c) for c in (0x0102, 0x0103, 0x0110, 0x0111, 0x0128, 0x0129, 0x0168, 0x0169, 0x01a0, 0x01a1, 0x01af,
++                                   0x01b0, 0x00c0, 0x00c1, 0x00c2, 0x00c3, 0x00e0, 0x00e1, 0x00e2, 0x00e3, 0x00c8, 0x00c9,
++                                   0x00ca, 0x00e8, 0x00e9, 0x00ea, 0x00cc, 0x00cd, 0x00ec, 0x00ed, 0x00d2, 0x00d3, 0x00d4,
++                                   0x00d5, 0x00f2, 0x00f3, 0x00f4, 0x00f5, 0x00d9, 0x00da, 0x00f9, 0x00fa, 0x00dd, 0x00fd)]
++        self.assertEqual(len(chars), 134)
++
++        def base(ch):
++            if ch == 'Đ':
++                return 'D'
++            if ch == 'đ':
++                return 'd'
++            return unicodedata.normalize('NFD', ch)[0]
++
++        expected = ''.join(base(ch) for ch in chars)
++        self.assertTrue(expected.isascii())
++        cmds = ['clock 1000', 'readenc', 'layout6wb']
++        batches = [''.join(chars[i:i + 30]) for i in range(0, len(chars), 30)]
++        cmds += ['street ' + b for b in batches]
++        out = self.with_switch('vietnamese', *cmds)
++        want = [self.latin(0x1a, ''.join(base(ch) for ch in b)) for b in batches]
++        self.assertEqual(self.texts(out), want)
++
++    def test_decomposed_input_drops_combining_marks(self):
++        text = unicodedata.normalize('NFD', 'Tôn Đức Thắng')
++        out = self.with_switch('vietnamese', 'clock 1000', 'readenc', 'layout6wb', 'street ' + text)
++        self.assertEqual(self.texts(out), [self.latin(0x1a, 'Ton Duc Thang')])
++
++    def test_a_non_vietnamese_accented_name_is_not_changed(self):
++        out = self.with_switch('vietnamese', 'clock 1000', 'readenc', 'layout6wb', 'street Zürich Straße')
++        self.assertEqual(self.texts(out), [self.latin(0x1a, 'Zürich Straße')])
++
++
++if __name__ == '__main__':
++    unittest.main()
