@@ -87,7 +87,7 @@ Select CarPlayDeck on its own or alongside the vehicle menus. The package is inc
 | NBT Evo G-series with matching CarPlay firmware | Cluster map and zoom, or extended HUD with close-turn guidance and countdown on the supported iAP2 firmware. The installed guidance backend is chosen automatically. Use the CarPlay directions switch regardless of the navigation app. |
 | EntryNav2 | Native optical MOST HUD guidance, lane rendering, layout, color, and preview controls for the supported Linux CarPlay service layout. Opens in smartphone apps. |
 
-Working CarPlay and compatible vehicle display hardware are required. The installer selects firmware-dependent features automatically. EntryNav2 support is based on an optical MOST HUD equipped MINI; other vehicles need in-car validation.
+Working CarPlay and compatible vehicle display hardware are required. The installer selects firmware-dependent features automatically. EntryNav2 support is based on an optical MOST HUD equipped MINI; other vehicles need in-car validation. On NBT Evo clusters or HUDs that refuse Vietnamese street names, guidance retries with accents removed (`Tôn Đức Thắng` → `Ton Duc Thang`); set the `hud_text_enc` switch to `vietnamese` to romanize Vietnamese from the start, or `roman` for Korean and Vietnamese.
 
 ## HUD-Deck
 
